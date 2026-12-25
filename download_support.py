@@ -2,17 +2,24 @@
 
 import os
 import sys
+from io import StringIO
 
 
-def yt_dlp_options():
+def yt_dlp_options(cookie_path=None):
+    options = {}
+    if cookie_path:
+        # Keep yt-dlp's cookie updates in memory and preserve the export.
+        with open(cookie_path, encoding="utf-8-sig") as cookie_file:
+            options["cookiefile"] = StringIO(cookie_file.read())
+
     # Release builds bundle Deno; source installs can use Deno from PATH.
     bundle_dir = getattr(sys, "_MEIPASS", None)
     if bundle_dir:
         filename = "deno.exe" if os.name == "nt" else "deno"
         deno = os.path.join(bundle_dir, "deno", filename)
         if os.path.isfile(deno):
-            return {"js_runtimes": {"deno": {"path": deno}}}
-    return {}
+            options["js_runtimes"] = {"deno": {"path": deno}}
+    return options
 
 
 def video_format(quality):

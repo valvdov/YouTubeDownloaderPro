@@ -38,6 +38,10 @@ LANG = {
         "status_error": "Ошибка скачивания",
         "err_empty": "Введите ссылку или ID видео",
         "err_folder": "Выберите папку для сохранения",
+        "cookies_choose": "Файл cookies…",
+        "cookies_clear": "Отключить cookies",
+        "cookies_invalid": "Выберите экспорт cookies YouTube в формате Netscape (cookies.txt).",
+        "cookies_required": "YouTube запрашивает вход. Выберите файл через «Файл cookies…» и повторите попытку. Если он уже подключён, экспортируйте свежие cookies.",
         "q_vid_best": "Лучшее качество",
         "q_aud_best": "Лучшее (320 kbps)",
     },
@@ -61,6 +65,10 @@ LANG = {
         "status_error": "Download error",
         "err_empty": "Enter a link or video ID",
         "err_folder": "Select a folder to save",
+        "cookies_choose": "Cookies file…",
+        "cookies_clear": "Disconnect cookies",
+        "cookies_invalid": "Select a YouTube cookie export in Netscape format (cookies.txt).",
+        "cookies_required": "YouTube requires sign-in. Choose a file via “Cookies file…” and try again. If one is already connected, export fresh cookies.",
         "q_vid_best": "Best Quality",
         "q_aud_best": "Best (320 kbps)",
     }
@@ -102,6 +110,37 @@ def update_quality_options():
     quality_menu.set(options[0])
 
 
+def select_cookies():
+    t = LANG[current_lang]
+    path = filedialog.askopenfilename(
+        parent=app, title=t["cookies_choose"],
+        filetypes=[("Cookies", "*.txt"), ("All files", "*")],
+    )
+    if not path:
+        return
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            if file.readline().strip() not in ("# Netscape HTTP Cookie File", "# HTTP Cookie File"):
+                raise ValueError("Invalid cookie file header")
+    except (OSError, ValueError):
+        messagebox.showerror(t["status_error"], t["cookies_invalid"], parent=app)
+        return
+    cookie_path_var.set(path)
+    cookies_clear_btn.configure(state="normal")
+
+
+def clear_cookies():
+    cookie_path_var.set("")
+    cookies_clear_btn.configure(state="disabled")
+
+
+def show_youtube_error(detail):
+    t = LANG[current_lang]
+    if "not a bot" in detail.lower() and "sign in" in detail.lower():
+        detail = t["cookies_required"]
+    messagebox.showerror(t["status_error"], detail, parent=app)
+
+
 def change_language(choice):
     """Смена языка 'на лету'"""
     global current_lang
@@ -123,6 +162,8 @@ def change_language(choice):
     audio_radio.configure(text=t["audio_radio"])
     quality_label.configure(text=t["quality_label"])
     download_btn.configure(text=t["download_btn"])
+    cookies_btn.configure(text=t["cookies_choose"])
+    cookies_clear_btn.configure(text=t["cookies_clear"])
 
     if "Ожидание" in status_label.cget("text") or "Waiting" in status_label.cget("text"):
         status_label.configure(text=t["status_wait"])
@@ -142,13 +183,13 @@ def load_preview():
     preview_btn.configure(state="disabled")
     download_btn.configure(state="disabled")
 
-    threading.Thread(target=fetch_video_info, args=(url,), daemon=True).start()
+    threading.Thread(target=fetch_video_info, args=(url, cookie_path_var.get()), daemon=True).start()
 
 
-def fetch_video_info(url):
+def fetch_video_info(url, cookie_path=None):
     import yt_dlp
     try:
-        ydl_opts = {'quiet': True, 'skip_download': True, 'noplaylist': True, **yt_dlp_options()}
+        ydl_opts = {'quiet': True, 'skip_download': True, 'noplaylist': True, **yt_dlp_options(cookie_path)}
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
 
@@ -168,7 +209,7 @@ def fetch_video_info(url):
 
     except Exception as e:
         app.after(0, lambda: status_label.configure(text=LANG[current_lang]["status_error"], text_color="red"))
-        app.after(0, messagebox.showerror, "Error", str(e))
+        app.after(0, show_youtube_error, str(e))
     finally:
         app.after(0, lambda: preview_btn.configure(state="normal"))
         app.after(0, lambda: download_btn.configure(state="normal"))
@@ -216,10 +257,12 @@ def start_download():
     quality = quality_menu.get()
     download_btn.configure(state="disabled")
     progress_bar.set(0)
-    threading.Thread(target=process_download, args=(url, mode, quality, save_path), daemon=True).start()
+    threading.Thread(
+        target=process_download, args=(url, mode, quality, save_path, cookie_path_var.get()), daemon=True,
+    ).start()
 
 
-def process_download(url, mode, quality, save_path):
+def process_download(url, mode, quality, save_path, cookie_path=None):
     import yt_dlp
     import imageio_ffmpeg
     t = LANG[current_lang]
@@ -233,7 +276,7 @@ def process_download(url, mode, quality, save_path):
             'noplaylist': True,
             'ffmpeg_location': ffmpeg_exe,
             'progress_hooks': [progress_hook],
-            **yt_dlp_options(),
+            **yt_dlp_options(cookie_path),
         }
 
         # Настройка качества видео
@@ -273,7 +316,7 @@ def process_download(url, mode, quality, save_path):
 
     except Exception as e:
         app.after(0, lambda: status_label.configure(text=t["status_error"], text_color="red"))
-        app.after(0, messagebox.showerror, "Error", str(e))
+        app.after(0, show_youtube_error, str(e))
     finally:
         app.after(0, lambda: download_btn.configure(state="normal"))
 
@@ -307,6 +350,13 @@ top_frame = ctk.CTkFrame(app, fg_color="transparent")
 top_frame.pack(fill="x", padx=10, pady=5)
 lang_menu = ctk.CTkOptionMenu(top_frame, values=["Русский", "English"], command=change_language, width=100)
 lang_menu.pack(side="right")
+cookie_path_var = tk.StringVar()
+cookies_btn = ctk.CTkButton(top_frame, text=LANG[current_lang]["cookies_choose"], command=select_cookies, width=115)
+cookies_btn.pack(side="left", padx=(0, 5))
+cookies_clear_btn = ctk.CTkButton(
+    top_frame, text=LANG[current_lang]["cookies_clear"], command=clear_cookies, width=125, state="disabled",
+)
+cookies_clear_btn.pack(side="left")
 
 # Ввод ссылки
 link_label = ctk.CTkLabel(app, text=LANG[current_lang]["link_label"], font=("Arial", 14, "bold"))
