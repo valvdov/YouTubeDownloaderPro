@@ -168,7 +168,7 @@ def fetch_video_info(url):
 
     except Exception as e:
         app.after(0, lambda: status_label.configure(text=LANG[current_lang]["status_error"], text_color="red"))
-        app.after(0, lambda: messagebox.showerror("Error", str(e)))
+        app.after(0, messagebox.showerror, "Error", str(e))
     finally:
         app.after(0, lambda: preview_btn.configure(state="normal"))
         app.after(0, lambda: download_btn.configure(state="normal"))
@@ -241,7 +241,10 @@ def process_download(url, mode, quality, save_path):
             ydl_opts.update({
                 'format': video_format(quality),
                 'merge_output_format': 'mp4',
-                'recodevideo': 'mp4',
+                'postprocessors': [{
+                    'key': 'FFmpegVideoConvertor',
+                    'preferedformat': 'mp4',
+                }],
             })
 
         # Настройка качества аудио
@@ -270,7 +273,7 @@ def process_download(url, mode, quality, save_path):
 
     except Exception as e:
         app.after(0, lambda: status_label.configure(text=t["status_error"], text_color="red"))
-        app.after(0, lambda: messagebox.showerror("Error", str(e)))
+        app.after(0, messagebox.showerror, "Error", str(e))
     finally:
         app.after(0, lambda: download_btn.configure(state="normal"))
 
